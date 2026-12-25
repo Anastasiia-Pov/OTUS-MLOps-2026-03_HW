@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: fraud-api}
+  template:
+    metadata:
+      labels: {app: fraud-api}
+    spec:
+      containers:
+        - name: api
+          image: FRAUD_API_IMAGE
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef: {name: fraud-api-env}
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {cpu: "2", memory: 4Gi}
+          startupProbe:
+            httpGet: {path: /ready, port: 8000}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /ready, port: 8000}
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-api
+spec:
+  type: LoadBalancer
+  selector: {app: fraud-api}
+  ports:
+    - port: 80
+      targetPort: 8000
