@@ -6,7 +6,7 @@
 <img src=https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/blob/main/hw_08/screenshots/Apache_Kafka.png width=1080 />
 
 2. **Запустить систему Apache Airflow** в сервисе Yandex Cloud Managed Service for Apache Airflow, либо на отдельной виртуальной машине.
-<img src=https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/blob/main/hw_06/screenshots/Apache_Airflow.png width=1080 />
+<img src=https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/blob/main/hw_08/screenshots/Apache_Airflow.png width=1080 />
 
 3. **Создать Python скрипт**, который генерирует данные из ретроспективных файлов и записывает их в Apache Kafka.
 [Код](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/blob/main/hw_08/src/replay.py)
