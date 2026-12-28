@@ -54,3 +54,5 @@
 |MIN_F1|0.75|
 |MIN_RECALL|0.80|
 |MIN_PRECISION|0.70|
+
+<img src=https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/blob/main/hw_09/screenshots/model_falied.png width=1080 />
