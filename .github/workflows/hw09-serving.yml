@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+    paths: ['hw_09/**', '.github/workflows/hw09-serving.yml']
   workflow_dispatch:
     inputs:
       deploy:
@@ -51,6 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      quality_passed: ${{ steps.quality.outputs.passed }}
       image: ${{ steps.push.outputs.image }}
       model_version: ${{ steps.model.outputs.version }}
     steps:
@@ -122,6 +124,19 @@ jobs:
           if [[ "$ready" != true ]]; then docker logs fraud-api-test; exit 1; fi
           python "$PROJECT_DIR/serving/smoke_test.py" --url http://localhost:8000 \
             --expected-version '${{ steps.model.outputs.version }}'
+      - name: Check candidate quality before release
+        id: quality
+        if: (github.event_name == 'push' && vars.HW09_AUTO_DEPLOY == 'true') || inputs.deploy == true
+        env:
+          MIN_ROC_AUC: ${{ vars.HW09_MIN_ROC_AUC || '0.90' }}
+          MIN_F1: ${{ vars.HW09_MIN_F1 || '0.75' }}
+          MIN_RECALL: ${{ vars.HW09_MIN_RECALL || '0.80' }}
+          MIN_PRECISION: ${{ vars.HW09_MIN_PRECISION || '0.70' }}
+        run: |
+          cd "$PROJECT_DIR"
+          python -m pip install "scikit-learn>=1.4,<2"
+          python -m serving.quality
+          echo "passed=true" >> "$GITHUB_OUTPUT"
       - name: Container logs and cleanup
         if: always()
         run: |
@@ -137,37 +152,24 @@ jobs:
 
   deploy:
     needs: publish
-    if: vars.HW09_AUTO_DEPLOY == 'true' || inputs.deploy == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    if: github.ref == 'refs/heads/main' && needs.publish.outputs.quality_passed == 'true'
+    runs-on: hw09-deploy
+    timeout-minutes: 65
     environment: hw09
     steps:
       - uses: actions/checkout@v6
-      - uses: azure/setup-kubectl@v4
-      - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
-      - name: Configure Kubernetes access
+          persist-credentials: false
+      - name: Deploy by digest, verify public API and roll back on failure
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
-        run: |
-          mkdir -p "$HOME/.kube"
-          printf '%s' "$KUBE_CONFIG" > "$HOME/.kube/config"
-          chmod 600 "$HOME/.kube/config"
-      - name: Roll out the exact published digest
-        env:
           IMAGE: ${{ needs.publish.outputs.image }}
-          SKIP_NAMESPACE: "true"
-        run: bash "$PROJECT_DIR/scripts/deploy.sh"
-      - name: Test the public API
-        env:
           EXPECTED_VERSION: ${{ needs.publish.outputs.model_version }}
         run: |
-          address=''
-          for attempt in $(seq 1 60); do
-            address=$(kubectl -n fraud-api get service fraud-api -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-            if [[ -n "$address" ]]; then break; fi
-            sleep 5
-          done
-          : "${address:?The load balancer did not receive an external IP}"
-          python "$PROJECT_DIR/serving/smoke_test.py" --url "http://$address" --expected-version "$EXPECTED_VERSION"
+          : "${KUBE_CONFIG:?Set KUBE_CONFIG in the hw09 environment}"
+          umask 077
+          export KUBECONFIG="$(mktemp)"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          printf '%s' "$KUBE_CONFIG" > "$KUBECONFIG"
+          unset KUBE_CONFIG
+          python3 "$PROJECT_DIR/scripts/release.py"
