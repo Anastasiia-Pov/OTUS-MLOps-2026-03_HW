@@ -31,3 +31,11 @@ Kanban-доска с задачами: https://github.com/users/Anastasiia-Pov/p
 ## Домашнее задание №7  
 **Валидация модели обнаружения мошенничества**  
 [Репозиторий](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/tree/main/hw_07).  
+
+## Домашнее задание №8
+**Инференс на потоке**
+[Репозиторий](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/tree/main/hw_08)
+
+## Домашнее задание №9
+**Обновление модели**
+[Репозиторий](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/tree/main/hw_09)
