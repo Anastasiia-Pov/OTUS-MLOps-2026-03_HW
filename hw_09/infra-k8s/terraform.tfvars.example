@@ -1,0 +1,4 @@
+cloud_id    = "b1gkqbrlp0ur806oapla"
+folder_id   = "b1g4ki09n8igs1si54v2"
+zone        = "ru-central1-a"
+admin_cidrs = ["77.222.108.121/32"] # Replace with public IPv4 address /32.
