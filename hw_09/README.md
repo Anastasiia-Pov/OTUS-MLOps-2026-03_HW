@@ -30,8 +30,14 @@ tx_amount,tx_time_seconds,tx_time_days,tx_fraud
 
 ## Доступ к существующему Deployment
 
-1. В Settings → Environments создайте hw09 и ограничьте ветки деплоя до main. В Settings → Actions → Runners подготовьте выделенный Linux runner с меткой hw09-deploy, Python 3 и kubectl. Для публичного репозитория используйте изолированный одноразовый runner с ограничением доступа к доверенному workflow. Постоянный runner с доступом в частную сеть опасен для недоверенных PR.
-2. Обеспечьте доступ runner к публичному API мастера на TCP 443 и к LoadBalancer на TCP 80. Для статического исходящего IP добавьте его /32 в admin_cidrs в действующем каталоге Terraform на Mac с исходным state. Сначала проверьте terraform plan. Адрес Cloud Shell не определяет адрес runner.
+1. В GitHub → Settings → Environments создайте hw09 и ограничьте ветки деплоя до main. Все задания используют ubuntu-latest. Для публикации и управления сетевым доступом используется один секрет репозитория `YC_REGISTRY_SA_JSON` с ключом `hw09-registry-ci`.
+
+2. Аккаунту назначена роль `vpc.securityGroups.admin` на каталог `b1g4ki09n8igs1si54v2`. Любое задание с доступом к этому ключу может менять все группы безопасности каталога. Временный доступ и резервная очистка включены автоматически. После завершения работы с динамическими правилами проверьте отсутствие временных правил и отзовите роль:
+
+```bash
+yc resource-manager folder remove-access-binding b1g4ki09n8igs1si54v2 --role vpc.securityGroups.admin --subject serviceAccount:ajebdrik3549c3k6qtgs
+```
+
 3. В Cloud Shell в каталоге ~/hw09 проверьте контекст и выполните
 
 ```bash
@@ -63,3 +69,13 @@ kubectl -n fraud-api get pods -o wide
 Для предварительной оценки взяты 10 000 строк из 46 994 432 в data/input_data/2019-10-21.parquet. Файлы отсортированы по имени, позиции выбраны без возвращения через numpy.random.default_rng(42).choice(46994432, 10000, replace=False). Дни 60–89, положительных меток 641. Независимость от обучения требует сверки с журналом исходного запуска. Это ретроспективная проверка.
 
 Локальный SparkPredictor предсказал класс 0 для всех строк. ROC-AUC 0.52353, recall и F1 равны 0. Precision при отсутствии положительных прогнозов принят за 0. Пороговые условия выпуска не выполнены.
+
+## Временный доступ GitHub Actions
+
+При успешной проверке качества deploy разрешает входящий TCP 443 для одного IPv4 /32 в группе enp53o2s0hotc6u5uie2. Группа также используется рабочими узлами. Для другого кластера проверьте GROUP в .github/workflows/hw09_access.py. Избегайте одновременного изменения группы через Terraform во время релиза.
+
+Шаг Revoke temporary Kubernetes API access выполняется и при ошибке. По расписанию на 27-й минуте каждого часа job cleanup ищет оставшиеся правила этого репозитория старше двух часов. Это резервная очистка, не гарантированный срок действия. Расписание работает после публикации workflow в основной ветке. При сбое проверьте в Yandex Cloud правила с описанием hw09-<repository_id>-<run_id>-<attempt>-<timestamp> и удалите только правило завершённого запуска по его ID.
+
+```bash
+yc vpc security-group get enp53o2s0hotc6u5uie2 --format json | jq '.rules[] | select((.description // "") | startswith("hw09-")) | {id,description,cidr_blocks}'
+```

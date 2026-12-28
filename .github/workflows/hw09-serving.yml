@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths: ['hw_09/**', '.github/workflows/hw09-serving.yml']
+  schedule:
+    - cron: '27 * * * *'
   workflow_dispatch:
     inputs:
       deploy:
@@ -17,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hw09-serving-${{ github.ref }}
+  group: hw09-serving-${{ github.event_name == 'schedule' && 'cleanup' || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -25,7 +27,22 @@ env:
   PROJECT_DIR: "hw_09"
 
 jobs:
+  cleanup:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 .github/workflows/hw09_access.py install
+      - name: Remove abandoned access rules older than two hours
+        env:
+          YC_REGISTRY_SA_JSON: ${{ secrets.YC_REGISTRY_SA_JSON }}
+        run: python3 .github/workflows/hw09_access.py sweep
+
   test:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -153,13 +170,22 @@ jobs:
   deploy:
     needs: publish
     if: github.ref == 'refs/heads/main' && needs.publish.outputs.quality_passed == 'true'
-    runs-on: hw09-deploy
+    runs-on: ubuntu-latest
     timeout-minutes: 65
     environment: hw09
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.35.1
+      - run: python3 .github/workflows/hw09_access.py install
+      - name: Allow this runner to reach the Kubernetes API
+        id: access
+        env:
+          YC_REGISTRY_SA_JSON: ${{ secrets.YC_REGISTRY_SA_JSON }}
+        run: python3 .github/workflows/hw09_access.py open
       - name: Deploy by digest, verify public API and roll back on failure
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
@@ -172,4 +198,17 @@ jobs:
           trap 'rm -f "$KUBECONFIG"' EXIT
           printf '%s' "$KUBE_CONFIG" > "$KUBECONFIG"
           unset KUBE_CONFIG
+          for attempt in {1..10}; do
+            if kubectl -n fraud-api --request-timeout=5s get deployment fraud-api >/dev/null; then
+              break
+            fi
+            if [[ "$attempt" == 10 ]]; then exit 1; fi
+            sleep 4
+          done
           python3 "$PROJECT_DIR/scripts/release.py"
+      - name: Revoke temporary Kubernetes API access
+        if: always() && steps.access.outcome != 'skipped'
+        timeout-minutes: 6
+        env:
+          YC_REGISTRY_SA_JSON: ${{ secrets.YC_REGISTRY_SA_JSON }}
+        run: python3 .github/workflows/hw09_access.py close
