@@ -143,8 +143,8 @@ jobs:
             --expected-version '${{ steps.model.outputs.version }}'
       - name: Check candidate quality before release
         id: quality
-        if: (github.event_name == 'push' && vars.HW09_AUTO_DEPLOY == 'true') || inputs.deploy == true
         env:
+          RELEASE_REQUESTED: ${{ (github.event_name == 'push' && vars.HW09_AUTO_DEPLOY == 'true') || inputs.deploy == true }}
           MIN_ROC_AUC: ${{ vars.HW09_MIN_ROC_AUC || '0.90' }}
           MIN_F1: ${{ vars.HW09_MIN_F1 || '0.75' }}
           MIN_RECALL: ${{ vars.HW09_MIN_RECALL || '0.80' }}
@@ -153,7 +153,6 @@ jobs:
           cd "$PROJECT_DIR"
           python -m pip install "scikit-learn>=1.4,<2"
           python -m serving.quality
-          echo "passed=true" >> "$GITHUB_OUTPUT"
       - name: Container logs and cleanup
         if: always()
         run: |
@@ -169,7 +168,7 @@ jobs:
 
   deploy:
     needs: publish
-    if: github.ref == 'refs/heads/main' && needs.publish.outputs.quality_passed == 'true'
+    if: github.ref == 'refs/heads/main' && needs.publish.outputs.quality_passed == 'true' && ((github.event_name == 'push' && vars.HW09_AUTO_DEPLOY == 'true') || inputs.deploy == true)
     runs-on: ubuntu-latest
     timeout-minutes: 65
     environment: hw09

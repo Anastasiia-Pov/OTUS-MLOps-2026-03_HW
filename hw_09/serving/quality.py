@@ -23,17 +23,23 @@ def evaluate(labels, predictions, limits):
         "precision": precision_score(labels, classes, zero_division=0),
     }
     report = [f"### Holdout: {len(labels)} transactions, {sum(labels)} fraud cases"]
+    report.extend(["", "| Metric | Value | Minimum | Result |", "|---|---:|---:|---|"])
     failed = []
     for name, value in metrics.items():
         limit = limits[name]
-        report.append(f"- {name}: {value:.5f} (minimum {limit})")
-        if not (0 <= limit <= value <= 1):
+        passed = 0 <= limit <= value <= 1
+        status = "✅ Pass" if passed else "❌ Fail"
+        report.append(f"| {name} | {value:.5f} | {limit} | {status} |")
+        if not passed:
             failed.append(name)
     print("\n".join(report))
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
             print("\n".join(report), file=output)
-    if failed:
+    if os.getenv("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("passed=false" if failed else "passed=true", file=output)
+    if failed and os.getenv("RELEASE_REQUESTED", "true") == "true":
         raise SystemExit("Quality check failed: " + ", ".join(failed))
 
 
