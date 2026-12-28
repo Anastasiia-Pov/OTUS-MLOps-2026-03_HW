@@ -67,3 +67,4 @@ lag-20261224T110726-50.jsonl
 /dags
 /infra-k8s/tfplan
 /infra-k8s/.terraform.lock.hcl
+/fraud-model
