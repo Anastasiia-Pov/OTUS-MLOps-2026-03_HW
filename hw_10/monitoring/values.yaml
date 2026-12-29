@@ -1,0 +1,47 @@
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    ruleSelector:
+      matchLabels:
+        release: obs
+    serviceMonitorSelector:
+      matchLabels:
+        release: obs
+alertmanager:
+  alertmanagerSpec:
+    secrets: [hw10-notify]
+  config:
+    route:
+      receiver: discard
+      group_by: [alertname, namespace]
+      routes:
+        - matchers: ['alertname="FraudSixHot"']
+          receiver: admin
+          group_wait: 5s
+          group_interval: 1m
+          repeat_interval: 30m
+    receivers:
+      - name: discard
+      - name: admin
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/secrets/hw10-notify/token
+            chat_id: 0
+            parse_mode: ""
+            message: |-
+              HW10 · {{ .Status }}
+              {{ range .Alerts }}{{ .Annotations.summary }}
+              {{ .Annotations.description }}
+              {{ end }}
+            send_resolved: true
+grafana:
+  sidecar:
+    dashboards:
+      enabled: true

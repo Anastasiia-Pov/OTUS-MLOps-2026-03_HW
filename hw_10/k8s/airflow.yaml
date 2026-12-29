@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: airflow, namespace: fraud-api}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: yc-network-ssd
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: airflow, namespace: fraud-api}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: airflow}}
+  template:
+    metadata: {labels: {app: airflow}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 0}
+      containers:
+        - name: airflow
+          image: apache/airflow:2.10.5-python3.11
+          args: [standalone]
+          env:
+            - {name: AIRFLOW_HOME, value: /state}
+            - {name: AIRFLOW__CORE__DAGS_FOLDER, value: /git/current/hw_10/git-dags}
+            - {name: AIRFLOW__CORE__LOAD_EXAMPLES, value: "false"}
+            - {name: AIRFLOW__CORE__EXECUTOR, value: SequentialExecutor}
+            - {name: AIRFLOW__WEBSERVER__WORKERS, value: "1"}
+            - {name: AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL, value: "60"}
+          volumeMounts:
+            - {name: repo, mountPath: /git, readOnly: true}
+            - {name: state, mountPath: /state}
+          readinessProbe:
+            httpGet: {path: /health, port: 8080}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 3Gi}
+        - name: git-sync
+          image: registry.k8s.io/git-sync/git-sync:v4.4.0
+          args:
+            - --repo=https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW.git
+            - --ref=main
+            - --root=/git
+            - --link=current
+            - --depth=1
+            - --period=60s
+            - --max-failures=-1
+          volumeMounts:
+            - {name: repo, mountPath: /git}
+          securityContext: {runAsGroup: 0, runAsUser: 65533}
+      volumes:
+        - name: repo
+          emptyDir: {}
+        - name: state
+          persistentVolumeClaim: {claimName: airflow}

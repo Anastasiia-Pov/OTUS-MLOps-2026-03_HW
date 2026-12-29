@@ -1,0 +1,46 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: fraud
+  namespace: monitoring
+  labels: {release: obs}
+spec:
+  namespaceSelector:
+    matchNames: [fraud-api]
+  selector:
+    matchLabels: {monitor: fraud}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: fraud
+  namespace: monitoring
+  labels: {release: obs}
+spec:
+  groups:
+    - name: fraud
+      interval: 15s
+      rules:
+        - record: fraud:cpu_request_percent
+          expr: |
+            100 * sum by (namespace,pod) (
+              rate(container_cpu_usage_seconds_total{namespace="fraud-api",container="api",pod=~"fraud-api-.*",metrics_path="/metrics/cadvisor"}[1m])
+            ) / max by (namespace,pod) (
+              kube_pod_container_resource_requests{namespace="fraud-api",container="api",resource="cpu",unit="core"}
+            )
+        - alert: FraudSixHot
+          expr: |
+            (fraud:cpu_request_percent > 80)
+            and on(namespace,pod) (kube_pod_status_ready{condition="true",namespace="fraud-api"} == 1)
+            and on(namespace) (kube_deployment_status_replicas_ready{namespace="fraud-api",deployment="fraud-api"} == 6)
+            and on(namespace) (kube_deployment_spec_replicas{namespace="fraud-api",deployment="fraud-api"} == 6)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: 'Все 6 реплик готовы, {{ $labels.pod }} перегружен'
+            description: 'CPU выше 80% запроса 5 минут, сейчас {{ $value | printf "%.1f" }}%. Проверьте очередь и задержки.'

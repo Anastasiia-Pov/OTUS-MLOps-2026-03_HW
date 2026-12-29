@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: mlflow, namespace: fraud-api}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: yc-network-ssd
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mlflow, namespace: fraud-api}
+spec:
+  selector: {app: mlflow}
+  ports: [{name: http, port: 5000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mlflow, namespace: fraud-api}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: mlflow}}
+  template:
+    metadata: {labels: {app: mlflow}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {fsGroup: 10001}
+      containers:
+        - name: mlflow
+          image: hw10:local
+          command: [mlflow, server]
+          args: [--host, "0.0.0.0", --port, "5000", --workers, "1",
+                 --backend-store-uri, "sqlite:////state/mlflow.db",
+                 --serve-artifacts, --artifacts-destination, /state/artifacts]
+          volumeMounts: [{name: state, mountPath: /state}]
+          readinessProbe:
+            httpGet: {path: /health, port: 5000}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: "1", memory: 2Gi}
+      volumes:
+        - name: state
+          persistentVolumeClaim: {claimName: mlflow}

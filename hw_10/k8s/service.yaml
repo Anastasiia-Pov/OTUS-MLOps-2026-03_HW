@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  labels: {monitor: fraud}
+  name: fraud-api
+  namespace: fraud-api
+spec:
+  type: ClusterIP
+  selector:
+    app: fraud-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

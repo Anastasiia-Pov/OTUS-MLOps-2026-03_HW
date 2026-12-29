@@ -1,0 +1,6 @@
+**
+!serving/
+!serving/*.py
+!serving/requirements.txt
+!serving/model/
+!serving/model/**

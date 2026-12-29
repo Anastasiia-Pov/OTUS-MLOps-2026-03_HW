@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: fraud-replay, namespace: fraud-api}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1200
+  template:
+    metadata: {labels: {app: fraud-replay}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: replay
+          image: hw10:local
+          command: [python, -m, serving.kafka_replay]
+          volumeMounts: [{name: data, mountPath: /data, readOnly: true}]
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "1", memory: 768Mi}
+      volumes:
+        - name: data
+          configMap: {name: fraud-data}

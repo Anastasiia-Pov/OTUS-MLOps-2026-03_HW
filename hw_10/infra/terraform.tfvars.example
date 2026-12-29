@@ -1,0 +1,4 @@
+cloud_id    = "YOUR_CLOUD_ID"
+folder_id   = "YOUR_FOLDER_ID"
+zone        = "ru-central1-a"
+admin_cidrs = ["192.0.2.1/32"] # Replace with the public IPv4 of the kubectl client.
