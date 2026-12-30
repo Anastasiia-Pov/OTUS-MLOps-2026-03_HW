@@ -39,3 +39,6 @@ Kanban-доска с задачами: https://github.com/users/Anastasiia-Pov/p
 ## Домашнее задание №9
 **Обновление модели**
 [Репозиторий](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/tree/main/hw_09)
+
+## Проектная работа
+[Репозиторий](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/tree/main/Final_project)
