@@ -1,0 +1,239 @@
+name: Final project | Fraud detection
+
+on:
+  pull_request:
+    paths: ['Final_project/**', '.github/workflows/final-project.yml']
+  push:
+    branches: [main]
+    paths: ['Final_project/**', '.github/workflows/final-project.yml']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to release after CI
+        type: choice
+        options: [ci-only, airflow, image, deploy, all]
+        default: ci-only
+      model_version:
+        description: Explicit MLflow model version (empty uses champion)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: final-project-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: Final_project
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            Final_project/requirements/*.txt
+            Final_project/serving/requirements*.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: python -m pip install -r requirements/ci.txt
+      - run: python -m pip check
+      - run: python -m compileall -q src serving dags scripts
+      - run: python -m pytest -q serving/tests tests/test_replay.py tests/test_registry.py
+        env:
+          SPARK_LOCAL_IP: 127.0.0.1
+
+  airflow-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements/airflow.txt
+      - run: python -m pytest -q tests/test_dags.py
+
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        directory: [infra, infra-k8s]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir="$TF_DIR" fmt -check -recursive
+        env:
+          TF_DIR: ${{ matrix.directory }}
+      - run: |
+          terraform -chdir="$TF_DIR" init -backend=false -lockfile=readonly
+          terraform -chdir="$TF_DIR" validate
+        env:
+          TF_DIR: ${{ matrix.directory }}
+
+  spark-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker buildx build --platform linux/amd64 --provenance=false -f scripts/spark-runtime.Dockerfile --output type=local,dest=venvs .
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && (inputs.target == 'airflow' || inputs.target == 'all')
+        with:
+          name: final-spark-runtime
+          path: Final_project/venvs/spark-runtime.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+  publish-airflow:
+    needs: [test, airflow-test, terraform, spark-runtime]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.target == 'airflow' || inputs.target == 'all')
+    runs-on: [self-hosted, linux, x64, "${{ vars.FINAL_RELEASE_RUNNER || 'yandex-cloud' }}"]
+    timeout-minutes: 30
+    environment: final-airflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install boto3==1.37.22
+      - uses: actions/download-artifact@v4
+        with:
+          name: final-spark-runtime
+          path: Final_project/venvs
+      - name: Publish Spark runtime, sources and DAGs to Yandex Object Storage
+        env:
+          FINAL_S3_BUCKET: ${{ vars.FINAL_S3_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_KEY }}
+        run: |
+          : "${FINAL_S3_BUCKET:?Set FINAL_S3_BUCKET}"
+          : "${AWS_ACCESS_KEY_ID:?Set S3_ACCESS_KEY}"
+          : "${AWS_SECRET_ACCESS_KEY:?Set S3_SECRET_KEY}"
+          python scripts/publish_airflow.py --release "${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --runtime venvs/spark-runtime.tar.gz
+
+  publish-image:
+    needs: [test, airflow-test, terraform, spark-runtime]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.target == 'image' || inputs.target == 'deploy' || inputs.target == 'all')
+    runs-on: [self-hosted, linux, x64, "${{ vars.FINAL_RELEASE_RUNNER || 'yandex-cloud' }}"]
+    timeout-minutes: 40
+    environment: final-registry
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      model_version: ${{ steps.export.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r serving/requirements.txt
+      - name: Export a fixed model version and download the separate release holdout
+        id: export
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_KEY }}
+          MLFLOW_S3_ENDPOINT_URL: https://storage.yandexcloud.net
+          EVALUATION_URI: ${{ vars.FINAL_EVALUATION_URI }}
+          REQUESTED_VERSION: ${{ inputs.model_version }}
+        run: |
+          : "${MLFLOW_TRACKING_URI:?Set MLFLOW_TRACKING_URI}"
+          : "${EVALUATION_URI:?Set FINAL_EVALUATION_URI to a labeled holdout CSV in S3}"
+          selection=(--alias champion)
+          if [[ -n "$REQUESTED_VERSION" ]]; then selection=(--version "$REQUESTED_VERSION"); fi
+          python -m serving.export_model "${selection[@]}"
+          python - <<'PY'
+          import json, os
+          from urllib.parse import urlparse
+          import boto3
+
+          uri = urlparse(os.environ["EVALUATION_URI"])
+          if uri.scheme != "s3" or not uri.netloc or not uri.path.endswith(".csv") or uri.query or uri.fragment:
+              raise SystemExit("FINAL_EVALUATION_URI must be s3://bucket/path.csv")
+          boto3.client("s3", endpoint_url=os.environ["MLFLOW_S3_ENDPOINT_URL"], region_name="ru-central1").download_file(
+              uri.netloc, uri.path.lstrip("/"), os.path.join(os.environ["RUNNER_TEMP"], "final-evaluation.csv")
+          )
+          with open("serving/model/metadata.json") as source:
+              version = json.load(source)["model_version"]
+          if not str(version).isdecimal():
+              raise SystemExit("Expected a numeric MLflow version")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"version={version}", file=out)
+          PY
+      - name: Build, smoke test and gate model quality
+        env:
+          REGISTRY_ID: ${{ vars.FINAL_REGISTRY_ID }}
+          MODEL_VERSION: ${{ steps.export.outputs.version }}
+          MIN_ROC_AUC: '0.90'
+          MIN_F1: '0.75'
+          MIN_RECALL: '0.80'
+          MIN_PRECISION: '0.70'
+        run: |
+          : "${REGISTRY_ID:?Set FINAL_REGISTRY_ID}"
+          [[ "$REGISTRY_ID" =~ ^[a-z0-9]+$ ]]
+          IMAGE="cr.yandex/$REGISTRY_ID/fraud-api:${GITHUB_SHA}-v${MODEL_VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker buildx build --platform linux/amd64 --provenance=false --load -f serving/Dockerfile -t "$IMAGE" .
+          bash scripts/check_image.sh "$IMAGE" "$MODEL_VERSION" "$RUNNER_TEMP/final-evaluation.csv"
+      - name: Publish the tested image by digest
+        id: push
+        env:
+          YC_REGISTRY_SA_JSON: ${{ secrets.YC_REGISTRY_SA_JSON }}
+        run: |
+          : "${YC_REGISTRY_SA_JSON:?Set YC_REGISTRY_SA_JSON}"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$YC_REGISTRY_SA_JSON" | docker login cr.yandex --username json_key --password-stdin
+          docker push "$IMAGE"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE")
+          [[ "$digest" =~ @sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Image: `$digest`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean up candidate files
+        if: always()
+        run: |
+          rm -rf serving/model "$RUNNER_TEMP/final-evaluation.csv"
+          if [[ -n "${IMAGE:-}" ]]; then docker image rm "$IMAGE" || true; fi
+
+  deploy:
+    needs: [publish-image, publish-airflow]
+    if: always() && !cancelled() && needs.publish-image.result == 'success' && ((inputs.target == 'all' && needs.publish-airflow.result == 'success') || inputs.target == 'deploy')
+    runs-on: [self-hosted, linux, x64, "${{ vars.FINAL_RELEASE_RUNNER || 'yandex-cloud' }}"]
+    timeout-minutes: 50
+    environment: final-kubernetes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Roll out verified digest and restore the old image on error
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+          IMAGE: ${{ needs.publish-image.outputs.digest }}
+          EXPECTED_VERSION: ${{ needs.publish-image.outputs.model_version }}
+        run: |
+          : "${KUBE_CONFIG:?Set KUBE_CONFIG}"
+          umask 077
+          export KUBECONFIG
+          KUBECONFIG=$(mktemp)
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          printf '%s' "$KUBE_CONFIG" > "$KUBECONFIG"
+          python scripts/release.py
