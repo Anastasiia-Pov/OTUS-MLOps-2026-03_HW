@@ -70,7 +70,7 @@ YC_SA_CONNECTION = Connection(
 
 
 def setup_airflow_connections(*connections):
-    """Create the shared Yandex Cloud connections when they do not exist."""
+    """Create or refresh managed connections after credentials change."""
     session = Session()
     try:
         for connection in connections:
@@ -82,6 +82,11 @@ def setup_airflow_connections(*connections):
             if not exists:
                 session.add(connection)
                 print(f"Added Airflow connection: {connection.conn_id}")
+            else:
+                exists.conn_type = connection.conn_type
+                exists.host = connection.host
+                exists.extra = connection.extra
+                print(f"Updated Airflow connection: {connection.conn_id}")
         session.commit()
     except Exception:
         session.rollback()

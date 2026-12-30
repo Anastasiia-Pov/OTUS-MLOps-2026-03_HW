@@ -19,7 +19,7 @@ module "storage" {
   provider_config = var.yc_config
   access_key      = module.iam.access_key
   secret_key      = module.iam.secret_key
-  depends_on      = [module.iam]
+  # depends_on      = [module.iam]
 }
 
 module "airflow-cluster" {

@@ -70,7 +70,7 @@ YC_SA_CONNECTION = Connection(
 # Подключения используются для доступа к Object Storage и Dataproc
 def setup_airflow_connections(*connections: Connection) -> None:
     """
-    Check and add missing connections to Airflow.
+    Create connections or refresh their managed settings from current Variables.
 
     Parameters
     ----------
@@ -85,9 +85,15 @@ def setup_airflow_connections(*connections: Connection) -> None:
     try:
         for conn in connections:
             print("Checking connection:", conn.conn_id)
-            if not session.query(Connection).filter(Connection.conn_id == conn.conn_id).first():
+            existing = session.query(Connection).filter(Connection.conn_id == conn.conn_id).first()
+            if existing is None:
                 session.add(conn)
                 print("Added connection:", conn.conn_id)
+            else:
+                existing.conn_type = conn.conn_type
+                existing.host = conn.host
+                existing.extra = conn.extra
+                print("Updated connection:", conn.conn_id)
         session.commit()
     except Exception as e:
         session.rollback()
@@ -158,6 +164,11 @@ with DAG(
 
         # software
         services=["YARN", "SPARK", "HDFS", "MAPREDUCE"],
+        properties={
+            "yarn:yarn.log-aggregation-enable": "true",
+            "yarn:yarn.nodemanager.remote-app-log-dir": f"s3a://{S3_BUCKET_NAME}/yarn-logs/",
+            "yarn:yarn.log-aggregation.retain-seconds": "-1",
+        },
         connection_id=YC_SA_CONNECTION.conn_id,
         dag=dag,
     )

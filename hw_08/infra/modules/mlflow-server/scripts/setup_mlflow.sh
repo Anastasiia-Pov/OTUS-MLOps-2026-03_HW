@@ -38,7 +38,10 @@ run_apt update
 
 # Устанавливаем необходимые пакеты
 log "Установка необходимых пакетов"
-run_apt install -y python3-pip python3-venv
+# apt-daily/unattended-upgrades can continue after cloud-init has finished.
+# Let APT wait for dpkg itself; never remove a live lock or kill its owner.
+sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive \
+    apt-get -o DPkg::Lock::Timeout=600 install -y python3-pip python3-venv
 
 # Создаем виртуальное окружение для MLflow
 log "Настройка виртуального окружения Python"
