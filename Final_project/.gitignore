@@ -1,0 +1,17 @@
+.venv*/
+*.egg-info/
+.env*
+!.env.example
+/serving/model/
+/venvs/
+*.jks
+*.pem
+*.key
+*key.json
+*kubeconfig*
+variables.json
+.terraform/
+terraform.tfvars*
+!terraform.tfvars.example
+*.tfstate*
+*.tfplan

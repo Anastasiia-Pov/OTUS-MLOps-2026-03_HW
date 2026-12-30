@@ -1,0 +1,22 @@
+"""Validate the model before starting Java or building a deployable image."""
+
+import argparse
+
+from serving.model_bundle import resolve_model
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model_dir")
+    args = parser.parse_args(argv)
+    try:
+        _artifact, metadata = resolve_model(args.model_dir)
+        model_name = metadata["model_name"]
+        model_version = metadata["model_version"]
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"Invalid model: {error}\n")
+    print(f"Validated {model_name} version {model_version} (MLflow)")
+
+
+if __name__ == "__main__":
+    main()

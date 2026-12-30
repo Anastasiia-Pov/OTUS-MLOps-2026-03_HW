@@ -1,0 +1,24 @@
+yc_config = {
+  token     = ""
+  cloud_id  = ""
+  folder_id = ""
+  zone      = "ru-central1-a"
+}
+yc_instance_name         = "final-fraud-airflow"
+yc_network_name          = "final-fraud-network"
+yc_subnet_name           = "final-fraud-subnet"
+yc_service_account_name  = "final-fraud-data-sa"
+yc_bucket_name           = "final-fraud"
+yc_storage_endpoint_url  = "https://storage.yandexcloud.net"
+admin_password           = "Большая буква маленькие буквы цифры и знак -"
+public_key_path          = ""
+private_key_path         = ""
+yc_mlflow_instance_name  = "final-fraud-mlflow"
+yc_postgres_cluster_name = "final-fraud-postgres"
+postgres_password        = ""
+yc_kafka_cluster_name    = "final-fraud-kafka"
+user_events_password     = ""
+ubuntu_image_id          = ""
+
+# Replace with the real IPv4 CIDR of the Terraform operator or runner.
+admin_cidrs = ["203.0.113.1/32"]

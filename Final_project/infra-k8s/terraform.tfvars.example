@@ -1,0 +1,4 @@
+cloud_id    = ""
+folder_id   = ""
+zone        = "ru-central1-a"
+admin_cidrs = ["203.0.113.1/32"] # Replace with the administrator and release runner IPv4 CIDRs.

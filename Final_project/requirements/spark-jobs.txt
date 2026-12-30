@@ -1,0 +1,9 @@
+# Data Processing 2.1 / CPython 3.8. Spark and Py4J come from the cluster.
+mlflow==2.17.2
+boto3==1.37.22
+numpy==1.24.4
+pandas==2.0.3
+pyarrow==14.0.2
+scikit-learn==1.3.2
+
+SQLAlchemy>=2.0,<2.1

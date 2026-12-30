@@ -1,0 +1,2 @@
+-r ../serving/requirements-test.txt
+-r replay.txt
