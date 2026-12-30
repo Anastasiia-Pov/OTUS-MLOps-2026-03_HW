@@ -42,3 +42,4 @@ Kanban-доска с задачами: https://github.com/users/Anastasiia-Pov/p
 
 ## Проектная работа
 [Репозиторий](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/tree/main/Final_project)
+[Презентация](https://github.com/Anastasiia-Pov/OTUS-MLOps-2026-03_HW/Final_project/Презентация_итогового_проекта.pptx)
